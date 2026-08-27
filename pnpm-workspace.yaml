@@ -1,0 +1,9 @@
+# sharp is Next's image optimiser; unrs-resolver backs the import plugin in
+# eslint-config-next. Both ship native binaries and need their install scripts.
+allowBuilds:
+  '@prisma/client': true
+  '@prisma/engines': true
+  argon2: true
+  prisma: true
+  sharp: true
+  unrs-resolver: true

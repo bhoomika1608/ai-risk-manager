@@ -1,0 +1,14 @@
+# Normalise line endings.
+#
+# Without this, a Windows checkout with the default `core.autocrlf=true` rewrites every
+# file to CRLF, and `pnpm format:check` then fails on all of them — which looks like the
+# project is broken when nothing is wrong with it. Prettier is configured for LF, so the
+# working tree is LF everywhere.
+* text=auto eol=lf
+
+# Binary files must never be touched.
+*.png  binary
+*.jpg  binary
+*.ico  binary
+*.woff binary
+*.woff2 binary

@@ -1,0 +1,13 @@
+node_modules/
+.next/
+coverage/
+pnpm-lock.yaml
+
+# Specification documents are authored prose, not generated code. Prettier reflows
+# their tables, which creates noise in diffs that should stay meaningful.
+PRD.md
+Architecture.md
+Rules.md
+Phases.md
+Design.md
+Memory.md

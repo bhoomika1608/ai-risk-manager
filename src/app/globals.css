@@ -1,0 +1,318 @@
+@import 'tailwindcss';
+
+/* ==========================================================================
+   Design tokens — Design.md §2–§4.
+   Dark is the default theme; light is an override on [data-theme='light'].
+   Raw tokens keep the names used in Design.md so the spec and the code agree.
+   ========================================================================== */
+
+:root {
+  /* 2.1 Neutrals — dark */
+  --bg-base: #0a0d12;
+  --bg-surface: #11151c;
+  --bg-surface-raised: #171c25;
+  --bg-surface-sunken: #070a0e;
+  --bg-inset: #0d1117;
+
+  --border-subtle: #1d242e;
+  --border-default: #28313d;
+  --border-strong: #3a4657;
+
+  --text-primary: #e8edf4;
+  --text-secondary: #9aa7b8;
+  --text-tertiary: #7b8899;
+  --text-disabled: #48525f;
+  --text-inverse: #0a0d12;
+
+  /* 2.3 Primary — Signal Blue */
+  --primary-50: #0c1e33;
+  --primary-200: #1b3b63;
+  --primary-500: #2e8af6;
+  --primary-600: #1d74dc;
+  --primary-700: #155cb0;
+  --primary-fg: #ffffff;
+
+  /* 2.4 Secondary */
+  --accent-slate: #5b6b80;
+  --accent-teal: #1fa8a0;
+  --accent-indigo: #4c6fd6;
+
+  /* 2.5 Risk severity */
+  --risk-low: #1fa86b;
+  --risk-low-bg: #0c2a1d;
+  --risk-low-border: #17593c;
+
+  --risk-elevated: #d9a017;
+  --risk-elevated-bg: #2c2308;
+  --risk-elevated-border: #6b5310;
+
+  --risk-high: #e2733a;
+  --risk-high-bg: #2f1a0c;
+  --risk-high-border: #7a421d;
+
+  --risk-critical: #e75757;
+  --risk-critical-bg: #301213;
+  --risk-critical-border: #7c2727;
+
+  /* 2.6 Status & feedback */
+  --success: #1fa86b;
+  --warning: #d9a017;
+  --danger: #e75757;
+  --info: #2e8af6;
+  --neutral-state: #5b6b80;
+
+  /* 2.7 Direction & delta */
+  --delta-worse: #e2733a;
+  --delta-better: #1fa86b;
+  --delta-flat: var(--text-tertiary);
+
+  /* Dialog/sheet backdrop — opaque, never blurred (Design.md §13) */
+  --overlay: rgb(4 6 10 / 0.64);
+
+  /* 2.8 AI layer — structure, not hue */
+  --ai-rule: #5b6b80;
+  --ai-label: var(--text-tertiary);
+  --evidence-chip-bg: var(--primary-50);
+  --evidence-chip-fg: var(--primary-500);
+
+  /* 4. Shadow */
+  --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --elevation-md: 0 4px 12px rgb(0 0 0 / 0.35);
+  --elevation-lg: 0 12px 32px rgb(0 0 0 / 0.45);
+
+  /* 4. Layout */
+  --sidebar-width: 232px;
+  --sidebar-width-collapsed: 56px;
+  --topbar-height: 52px;
+  --content-max-width: 1600px;
+  --row-height-compact: 36px;
+  --row-height-comfortable: 44px;
+}
+
+[data-theme='light'] {
+  /* 2.2 Neutrals — light */
+  --bg-base: #f7f9fb;
+  --bg-surface: #ffffff;
+  --bg-surface-raised: #ffffff;
+  --bg-surface-sunken: #f1f4f8;
+  --bg-inset: #f7f9fb;
+
+  --border-subtle: #e7ecf2;
+  --border-default: #d5dde7;
+  --border-strong: #b4c0ce;
+
+  --text-primary: #0e1420;
+  --text-secondary: #4a5768;
+  --text-tertiary: #606e80;
+  --text-disabled: #a2aebc;
+  --text-inverse: #ffffff;
+
+  --primary-50: #edf5ff;
+  --primary-200: #bedbff;
+  --primary-500: #1b72e8;
+  --primary-600: #1560cc;
+  --primary-700: #114fa8;
+
+  --accent-teal: #12867f;
+  --accent-indigo: #3b5bc4;
+
+  --risk-low: #0f7245;
+  --risk-low-bg: #e6f4ec;
+  --risk-low-border: #a8d5bd;
+
+  --risk-elevated: #8a5f00;
+  --risk-elevated-bg: #fbf3de;
+  --risk-elevated-border: #e2c983;
+
+  --risk-high: #ad4809;
+  --risk-high-bg: #fcefe6;
+  --risk-high-border: #edbf9d;
+
+  --risk-critical: #c42b2b;
+  --risk-critical-bg: #fdecec;
+  --risk-critical-border: #f0b3b3;
+
+  --success: #0f7245;
+  --warning: #8a5f00;
+  --danger: #c42b2b;
+  --info: #1b72e8;
+
+  --delta-worse: #ad4809;
+  --delta-better: #0f7245;
+
+  --elevation-sm: 0 1px 2px rgb(16 24 40 / 0.06);
+  --elevation-md: 0 4px 12px rgb(16 24 40 / 0.1);
+  --elevation-lg: 0 12px 32px rgb(16 24 40 / 0.14);
+}
+
+/* ==========================================================================
+   Tailwind theme mapping. `inline` keeps the var() reference so switching
+   [data-theme] re-themes the whole tree at runtime.
+   ========================================================================== */
+
+@theme inline {
+  /* Surfaces */
+  --color-base: var(--bg-base);
+  --color-surface: var(--bg-surface);
+  --color-raised: var(--bg-surface-raised);
+  --color-sunken: var(--bg-surface-sunken);
+  --color-inset: var(--bg-inset);
+
+  /* Foreground */
+  --color-fg: var(--text-primary);
+  --color-fg-2: var(--text-secondary);
+  --color-fg-3: var(--text-tertiary);
+  --color-fg-disabled: var(--text-disabled);
+  --color-fg-inverse: var(--text-inverse);
+
+  /* Lines */
+  --color-line-subtle: var(--border-subtle);
+  --color-line: var(--border-default);
+  --color-line-strong: var(--border-strong);
+
+  /* Primary */
+  --color-primary-50: var(--primary-50);
+  --color-primary-200: var(--primary-200);
+  --color-primary: var(--primary-500);
+  --color-primary-hover: var(--primary-600);
+  --color-primary-active: var(--primary-700);
+  --color-primary-fg: var(--primary-fg);
+
+  /* Accents */
+  --color-slate: var(--accent-slate);
+  --color-teal: var(--accent-teal);
+  --color-indigo: var(--accent-indigo);
+
+  /* Risk bands */
+  --color-risk-low: var(--risk-low);
+  --color-risk-low-bg: var(--risk-low-bg);
+  --color-risk-low-border: var(--risk-low-border);
+  --color-risk-elevated: var(--risk-elevated);
+  --color-risk-elevated-bg: var(--risk-elevated-bg);
+  --color-risk-elevated-border: var(--risk-elevated-border);
+  --color-risk-high: var(--risk-high);
+  --color-risk-high-bg: var(--risk-high-bg);
+  --color-risk-high-border: var(--risk-high-border);
+  --color-risk-critical: var(--risk-critical);
+  --color-risk-critical-bg: var(--risk-critical-bg);
+  --color-risk-critical-border: var(--risk-critical-border);
+
+  /* Status */
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --color-neutral-state: var(--neutral-state);
+
+  /* Delta */
+  --color-delta-worse: var(--delta-worse);
+  --color-delta-better: var(--delta-better);
+  --color-delta-flat: var(--delta-flat);
+
+  --color-overlay: var(--overlay);
+
+  /* AI layer */
+  --color-ai-rule: var(--ai-rule);
+  --color-ai-label: var(--ai-label);
+  --color-evidence-bg: var(--evidence-chip-bg);
+  --color-evidence-fg: var(--evidence-chip-fg);
+
+  /* 3. Type scale */
+  --font-sans: 'Inter var', 'Inter', -apple-system, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
+
+  --text-display: 2.5rem;
+  --text-display--line-height: 2.75rem;
+  --text-display--font-weight: 700;
+  --text-display--letter-spacing: -0.02em;
+
+  --text-h1: 1.5rem;
+  --text-h1--line-height: 2rem;
+  --text-h1--font-weight: 600;
+
+  --text-h2: 1.125rem;
+  --text-h2--line-height: 1.625rem;
+  --text-h2--font-weight: 600;
+
+  --text-h3: 0.9375rem;
+  --text-h3--line-height: 1.375rem;
+  --text-h3--font-weight: 600;
+
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.3125rem;
+
+  --text-body-sm: 0.8125rem;
+  --text-body-sm--line-height: 1.1875rem;
+
+  --text-label: 0.75rem;
+  --text-label--line-height: 1rem;
+  --text-label--font-weight: 500;
+
+  --text-micro: 0.6875rem;
+  --text-micro--line-height: 0.875rem;
+  --text-micro--font-weight: 500;
+  --text-micro--letter-spacing: 0.06em;
+
+  --text-mono-sm: 0.75rem;
+  --text-mono-sm--line-height: 1.125rem;
+
+  /* 4. Radius — nothing exceeds 8px */
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  /* 4. Shadow */
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+}
+
+@layer base {
+  * {
+    border-color: var(--border-default);
+  }
+
+  html {
+    color-scheme: dark;
+  }
+
+  [data-theme='light'] {
+    color-scheme: light;
+  }
+
+  body {
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.3125rem;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Every interactive element carries a visible focus ring (Design.md §9). */
+  :focus-visible {
+    outline: 2px solid var(--primary-500);
+    outline-offset: 2px;
+  }
+
+  /* Design.md §3: mandatory for every column of numbers. */
+  table,
+  [data-numeric] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}

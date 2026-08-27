@@ -1,0 +1,633 @@
+// AI Risk Manager — data model (Architecture.md §6).
+//
+// Money is BigInt paise everywhere. There is no float currency column and no PAN,
+// CVV or full card number field anywhere in this schema, even synthetically.
+//
+// onDelete policy: ownership edges cascade (a customer's payment methods and
+// transactions belong to it), but every edge pointing at a User or an audit-bearing
+// record restricts, because deleting an actor must never erase the trail they left.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  VIEWER
+  ANALYST
+  MANAGER
+}
+
+enum PaymentMethodType {
+  CARD
+  UPI
+  NETBANKING
+  WALLET
+}
+
+enum TransactionStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+enum RiskBand {
+  LOW
+  ELEVATED
+  HIGH
+  CRITICAL
+}
+
+enum AlertSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  DISMISSED
+  ESCALATED
+}
+
+enum RuleCategory {
+  VELOCITY
+  AMOUNT
+  GEO
+  DEVICE
+  PAYMENT_METHOD
+  BEHAVIOURAL
+  CHARGEBACK
+  FAILURE
+  NETWORK
+}
+
+enum RuleSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum EntityType {
+  TRANSACTION
+  CUSTOMER
+  DEVICE
+  PAYMENT_METHOD
+  /// Subject of a rolled-up alert summarising many low-severity fires of one rule.
+  RULE
+  /// A shared attribute several entities have in common, e.g. a compromised BIN range.
+  COHORT
+}
+
+enum LinkType {
+  SHARED_DEVICE
+  SHARED_IP_SUBNET
+  SHARED_CARD_FP
+  SHARED_EMAIL_ROOT
+  SHARED_BILLING_HASH
+}
+
+enum AnomalyClassification {
+  NORMAL
+  SUSPICIOUS
+  HIGH_RISK
+  CRITICAL
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  WON
+  LOST
+}
+
+/// Workflow of an investigation into one subject (PRD §6.5).
+enum InvestigationStatus {
+  NEW
+  INVESTIGATING
+  PENDING_DECISION
+  RESOLVED
+}
+
+enum InvestigationResolution {
+  CONFIRMED_FRAUD
+  FALSE_POSITIVE
+  NO_ACTION
+}
+
+enum CaseStatus {
+  NEW
+  INVESTIGATING
+  PENDING_DECISION
+  RESOLVED
+}
+
+enum CaseResolution {
+  CONFIRMED_FRAUD
+  FALSE_POSITIVE
+  NO_ACTION
+}
+
+enum DecisionAction {
+  APPROVE
+  REJECT
+  ESCALATE
+  MARK_FALSE_POSITIVE
+}
+
+enum AiGenerationKind {
+  BRIEF
+  INVESTIGATION
+  RECOMMENDATION
+  COPILOT
+  EXPLAIN
+}
+
+enum BaselineScope {
+  CUSTOMER
+  PORTFOLIO
+}
+
+// ---------------------------------------------------------------------------
+// Identity
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String   @id
+  email        String   @unique
+  name         String
+  role         Role     @default(VIEWER)
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  assignedCases      Case[]              @relation("CaseAssignee")
+  createdCases       Case[]              @relation("CaseCreator")
+  notes              CaseNote[]
+  decisions          Decision[]
+  auditEntries       AuditLog[]
+  alerts             Alert[]
+  investigations     Investigation[]
+  investigationNotes InvestigationNote[]
+
+  @@index([role])
+}
+
+// ---------------------------------------------------------------------------
+// Payment domain
+// ---------------------------------------------------------------------------
+
+model Customer {
+  id String @id
+
+  /// Identifier in the upstream payment system; the join key for a real adapter.
+  externalId  String @unique
+  /// Display form only — the address is never stored in full.
+  emailMasked String
+  /// Dot/plus-normalised local part, hashed. Used for entity resolution, not display.
+  emailRoot   String
+
+  country    String
+  city       String
+  segment    String
+  tenureDays Int
+  createdAt  DateTime
+
+  paymentMethods PaymentMethod[]
+  transactions   Transaction[]
+  riskScores     CustomerRiskScore[]
+
+  @@index([createdAt])
+  @@index([emailRoot])
+  @@index([city])
+}
+
+model Device {
+  id          String   @id
+  fingerprint String   @unique
+  type        String
+  os          String
+  browser     String
+  firstSeenAt DateTime
+  lastSeenAt  DateTime
+
+  transactions Transaction[]
+
+  @@index([firstSeenAt])
+}
+
+model PaymentMethod {
+  id          String            @id
+  customerId  String
+  type        PaymentMethodType
+  /// Stable token for the instrument. Never derived from a real PAN.
+  fingerprint String
+  /// Last four digits only, and only for card-like instruments.
+  last4       String?
+  binCountry  String?
+  issuer      String?
+  createdAt   DateTime
+
+  customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@index([customerId])
+  @@index([fingerprint])
+  @@index([binCountry])
+}
+
+model Transaction {
+  id              String  @id
+  customerId      String
+  deviceId        String?
+  paymentMethodId String
+
+  amountPaise BigInt
+  currency    String            @default("INR")
+  status      TransactionStatus
+  createdAt   DateTime
+
+  /// Hashed source address; the raw IP is never stored.
+  ipHash   String
+  /// /24 network, retained for entity resolution.
+  ipSubnet String
+
+  geoCountry String
+  geoCity    String
+  lat        Float
+  lon        Float
+
+  attemptNumber    Int
+  merchantCategory String
+
+  customer      Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  device        Device?       @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  paymentMethod PaymentMethod @relation(fields: [paymentMethodId], references: [id], onDelete: Cascade)
+
+  riskScore RiskScore?
+  signals   Signal[]
+  disputes  Dispute[]
+  refunds   Refund[]
+
+  @@index([customerId, createdAt])
+  @@index([deviceId, createdAt])
+  @@index([createdAt])
+  @@index([paymentMethodId, createdAt])
+  @@index([status, createdAt])
+  @@index([merchantCategory, createdAt])
+  @@index([ipSubnet])
+}
+
+model Dispute {
+  id            String        @id
+  transactionId String
+  reasonCode    String
+  amountPaise   BigInt
+  status        DisputeStatus
+  openedAt      DateTime
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([transactionId])
+  @@index([openedAt])
+}
+
+model Refund {
+  id            String   @id
+  transactionId String
+  amountPaise   BigInt
+  reason        String
+  createdAt     DateTime
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([transactionId])
+  @@index([createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Risk engine output
+// ---------------------------------------------------------------------------
+
+model Rule {
+  id          String       @id
+  name        String
+  description String
+  category    RuleCategory
+  severity    RuleSeverity
+  weight      Float
+  params      Json
+  enabled     Boolean      @default(true)
+  version     Int          @default(1)
+  updatedBy   String?
+  updatedAt   DateTime     @updatedAt
+
+  signals Signal[]
+
+  @@index([category])
+  @@index([enabled])
+}
+
+model RiskScore {
+  id             String   @id
+  transactionId  String   @unique
+  score          Int
+  band           RiskBand
+  confidence     Float
+  ruleSetVersion String
+  computedAt     DateTime
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([band, score])
+  @@index([computedAt])
+}
+
+model CustomerRiskScore {
+  id             String   @id
+  customerId     String
+  score          Int
+  band           RiskBand
+  confidence     Float
+  ruleSetVersion String
+  computedAt     DateTime
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, computedAt])
+  @@index([band, score])
+}
+
+model Signal {
+  id                 String   @id
+  transactionId      String
+  ruleId             String
+  normalizedSeverity Float
+  weight             Float
+  observedValue      Float
+  threshold          Float
+  baseline           Float?
+  label              String
+  /// The shared attribute this signal groups on, when the finding is about a set rather
+  /// than a single entity. Null for entity-scoped rules.
+  groupKey           String?
+  /// Stable IDs of the records that evidence this signal.
+  evidenceRefs       Json
+  createdAt          DateTime
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  rule        Rule        @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+
+  @@index([transactionId])
+  @@index([ruleId, createdAt])
+  @@index([ruleId, groupKey])
+}
+
+model Alert {
+  id            String        @id
+  severity      AlertSeverity
+  title         String
+  entityType    EntityType
+  entityId      String
+  exposurePaise BigInt
+  /// (ruleId, entityId, 6h bucket) — collapses repeat fires into one queue item.
+  dedupKey      String        @unique
+  signalIds     Json
+  status        AlertStatus   @default(OPEN)
+  assigneeId    String?
+  createdAt     DateTime
+
+  assignee       User?           @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  cases          Case[]
+  investigations Investigation[]
+
+  @@index([status, severity, createdAt])
+  @@index([entityType, entityId])
+}
+
+model Anomaly {
+  id             String                @id
+  type           String
+  classification AnomalyClassification
+  windowStart    DateTime
+  windowEnd      DateTime
+  observedValue  Float
+  baseline       Float
+  deviation      Float
+  /// The series this finding came from, e.g. a merchant category. Null for portfolio-wide.
+  scope          String?
+  entityType     EntityType?
+  entityId       String?
+  evidenceRefs   Json
+  createdAt      DateTime
+
+  @@index([classification, windowStart])
+  @@index([entityType, entityId])
+  @@index([type, windowStart])
+}
+
+model EntityLink {
+  id          String     @id
+  fromType    EntityType
+  fromId      String
+  toType      EntityType
+  toId        String
+  linkType    LinkType
+  strength    Float
+  firstSeenAt DateTime
+
+  @@unique([fromType, fromId, toType, toId, linkType])
+  @@index([fromType, fromId])
+  @@index([toType, toId])
+}
+
+model Baseline {
+  id         String        @id
+  scope      BaselineScope
+  scopeId    String
+  metric     String
+  mean       Float
+  stdDev     Float
+  p90        Float
+  p95        Float
+  sampleSize Int
+  windowDays Int
+  computedAt DateTime
+
+  @@unique([scope, scopeId, metric, windowDays])
+  @@index([scope, metric])
+}
+
+model PortfolioMetric {
+  id             String   @id
+  windowStart    DateTime
+  windowEnd      DateTime
+  compositeScore Int
+  band           RiskBand
+  exposurePaise  BigInt
+  metrics        Json
+
+  @@unique([windowStart, windowEnd])
+  @@index([windowStart])
+}
+
+// ---------------------------------------------------------------------------
+// Investigation — an analyst working one subject (PRD §6.5)
+//
+// Distinct from a Case: an investigation is opened against a transaction, customer or
+// device and carries the analyst's working state; a Case is created *from* one when the
+// finding needs a decision and an evidence bundle. Keeping them separate is what stops
+// notes being attached to an implicit case that nobody created.
+//
+// The row is created lazily, on the first note or status change. Opening the workspace
+// must not write, or a viewer would create records simply by reading.
+// ---------------------------------------------------------------------------
+
+model Investigation {
+  id          String                   @id
+  subjectType EntityType
+  subjectId   String
+  status      InvestigationStatus      @default(NEW)
+  resolution  InvestigationResolution?
+  openedById  String
+  alertId     String?
+  createdAt   DateTime
+  updatedAt   DateTime                 @updatedAt
+
+  openedBy User                @relation(fields: [openedById], references: [id], onDelete: Restrict)
+  alert    Alert?              @relation(fields: [alertId], references: [id], onDelete: SetNull)
+  notes    InvestigationNote[]
+
+  /// One investigation per subject, so the workspace is idempotent.
+  @@unique([subjectType, subjectId])
+  @@index([status, updatedAt])
+  @@index([openedById])
+}
+
+model InvestigationNote {
+  id              String   @id
+  investigationId String
+  authorId        String
+  body            String
+  createdAt       DateTime
+
+  investigation Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  author        User          @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([investigationId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Case management and audit — append-only tables have no update path in services
+// ---------------------------------------------------------------------------
+
+model Case {
+  id          String          @id
+  severity    AlertSeverity
+  status      CaseStatus      @default(NEW)
+  resolution  CaseResolution?
+  assigneeId  String?
+  subjectType EntityType
+  subjectId   String
+  reason      String
+  alertId     String?
+  createdById String
+  createdAt   DateTime
+  updatedAt   DateTime        @updatedAt
+
+  assignee  User?           @relation("CaseAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  createdBy User            @relation("CaseCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  alert     Alert?          @relation(fields: [alertId], references: [id], onDelete: SetNull)
+  notes     CaseNote[]
+  decisions Decision[]
+  evidence  EvidenceBundle?
+
+  @@index([status, severity, createdAt])
+  @@index([assigneeId, status])
+}
+
+model CaseNote {
+  id        String   @id
+  caseId    String
+  authorId  String
+  body      String
+  createdAt DateTime
+
+  case   Case @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, createdAt])
+}
+
+model EvidenceBundle {
+  id        String   @id
+  caseId    String   @unique
+  snapshot  Json
+  hash      String
+  createdAt DateTime
+
+  case Case @relation(fields: [caseId], references: [id], onDelete: Cascade)
+}
+
+model Decision {
+  id                 String         @id
+  caseId             String
+  actorId            String
+  action             DecisionAction
+  rationale          String
+  aiRecommendationId String?
+  createdAt          DateTime
+
+  case  Case @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, createdAt])
+}
+
+model AiGeneration {
+  id                String           @id
+  kind              AiGenerationKind
+  model             String
+  promptVersion     String
+  evidenceHash      String
+  scopeId           String?
+  windowLabel       String?
+  inputTokens       Int
+  outputTokens      Int
+  latencyMs         Int
+  groundingFailures Int              @default(0)
+  output            Json
+  caseId            String?
+  createdAt         DateTime
+
+  @@index([kind, scopeId, windowLabel])
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id         String   @id
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json
+  createdAt  DateTime
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
